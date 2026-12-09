@@ -70,6 +70,7 @@ CORE_IMAGE_BASE_INSTALL:append = " \
     udev-maivin-rules \
     maivin-etc-defaults \
     maivin-provision \
+    maivin-camera-watchdog \
     update-overlays \
     ostree-maivin \
     mwifiexap \
