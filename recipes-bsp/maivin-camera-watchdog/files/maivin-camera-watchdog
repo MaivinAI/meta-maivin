@@ -1,10 +1,11 @@
 #!/bin/sh
 # Watches the camera's MIPI CSI-2 interrupt rate while the camera service is
 # active. The interrupt line follows the slot imx8-isp.service detected in
-# /run/imx8-isp-camera unless CSI_IRQ is set. When the rate stays below MIN_RATE for STALL_S, stops the camera,
-# restarts the ISP and starts the camera again, up to MAX_RESTARTS times.
-# After that it reboots, unless MAX_REBOOTS boots in a row have already ended
-# in a watchdog reboot without the camera streaming.
+# /run/imx8-isp-camera unless CSI_IRQ is set. When the rate stays below
+# MIN_RATE for STALL_S, stops the camera, restarts the ISP and starts the
+# camera again, up to MAX_RESTARTS times, then reboots, unless MAX_REBOOTS
+# boots in a row have already ended in a watchdog reboot without the camera
+# streaming.
 set -u
 
 [ -r /etc/default/maivin-camera-watchdog ] && . /etc/default/maivin-camera-watchdog
@@ -18,7 +19,7 @@ set -u
 : "${POLL_S:=5}"
 : "${ISP_SETTLE_S:=5}"
 : "${HEALTHY_S:=300}"
-: "${MAX_RESTARTS:=1}"
+: "${MAX_RESTARTS:=0}"
 : "${MAX_REBOOTS:=3}"
 : "${STATE_DIR:=/var/lib/maivin-camera-watchdog}"
 : "${ISP_CAMERA_FILE:=/run/imx8-isp-camera}"
