@@ -29,7 +29,7 @@
 #HEALTHY_S=300
 
 # Restarts per stall before rebooting.
-#MAX_RESTARTS=3
+#MAX_RESTARTS=1
 
 # Watchdog reboots in a row, without the camera streaming, after which the
 # watchdog stops rebooting.

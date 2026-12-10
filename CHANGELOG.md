@@ -6,7 +6,7 @@ All notable changes to the `meta-maivin` Yocto layer are documented here.
 
 ### Added
 
-- `maivin-camera-watchdog` restarts the ISP and the camera when the camera service is active but the MIPI CSI-2 receiver of the slot `imx8-isp.service` detected raises fewer than 5 interrupts a second for 10 s, or when a camera it restarted fails to start. After 3 restarts in one stall it reboots the unit, and it stops rebooting after 3 watchdog reboots in a row that never streamed. The thresholds are set in `/etc/default/maivin-camera-watchdog`.
+- `maivin-camera-watchdog` restarts the ISP and the camera when the camera service is active but the MIPI CSI-2 receiver of the slot `imx8-isp.service` detected raises fewer than 5 interrupts a second for 10 s, or when a camera it restarted fails to start. It also starts again the services that were stopped along with the camera. If the camera is still stalled after the restart it reboots the unit, and it stops rebooting after 3 watchdog reboots in a row that never streamed. The thresholds are set in `/etc/default/maivin-camera-watchdog`.
 
 ### Fixed
 

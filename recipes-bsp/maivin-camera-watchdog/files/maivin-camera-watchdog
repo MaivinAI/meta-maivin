@@ -18,7 +18,7 @@ set -u
 : "${POLL_S:=5}"
 : "${ISP_SETTLE_S:=5}"
 : "${HEALTHY_S:=300}"
-: "${MAX_RESTARTS:=3}"
+: "${MAX_RESTARTS:=1}"
 : "${MAX_REBOOTS:=3}"
 : "${STATE_DIR:=/var/lib/maivin-camera-watchdog}"
 : "${ISP_CAMERA_FILE:=/run/imx8-isp-camera}"
@@ -71,13 +71,37 @@ read_reboots() {
     echo "$n"
 }
 
+active_services() {
+    systemctl list-units --type=service --state=active --no-legend --plain | awk '{ print $1 }'
+}
+
+# Prints the services in $1 that are not in $2, leaving out the camera and ISP
+# units.
+missing() {
+    # shellcheck disable=SC2086
+    now=" $(echo $2) "
+    for u in $1; do
+        case "$u" in "$CAMERA_UNIT" | "$ISP_UNIT") continue ;; esac
+        case "$now" in *" $u "*) ;; *) echo "$u" ;; esac
+    done
+}
+
+# Stops the camera, restarts the ISP, then starts the camera and the services
+# that stopping the camera also stopped.
 recover() {
     log 4 "restart $1 of $MAX_RESTARTS: stopping $CAMERA_UNIT, restarting $ISP_UNIT, starting $CAMERA_UNIT"
+    before=$(active_services)
     systemctl stop "$CAMERA_UNIT"
+    dependents=$(missing "$before" "$(active_services)")
     systemctl reset-failed "$CAMERA_UNIT" "$ISP_UNIT" 2>/dev/null
     systemctl restart "$ISP_UNIT"
     sleep "$ISP_SETTLE_S"
     systemctl start "$CAMERA_UNIT"
+    if [ -n "$dependents" ]; then
+        log 5 "starting the services stopped with $CAMERA_UNIT: $(echo $dependents)"
+        # shellcheck disable=SC2086
+        systemctl start $dependents
+    fi
 }
 
 mkdir -p "$STATE_DIR"
@@ -172,14 +196,14 @@ while sleep "$POLL_S"; do
 
     reboots=$(read_reboots)
     if [ "$reboots" -ge "$MAX_REBOOTS" ]; then
-        log 2 "camera still stalled after $MAX_RESTARTS restarts and $reboots watchdog reboots in a row, not rebooting again"
+        log 2 "camera still stalled after $MAX_RESTARTS restart(s) and $reboots watchdog reboots in a row, not rebooting again"
         gave_up=1
         continue
     fi
 
     echo $(( reboots + 1 )) > "$reboots_file"
     sync
-    log 2 "camera still stalled after $MAX_RESTARTS restarts, rebooting (watchdog reboot $(( reboots + 1 )) of $MAX_REBOOTS)"
+    log 2 "camera still stalled after $MAX_RESTARTS restart(s), rebooting (watchdog reboot $(( reboots + 1 )) of $MAX_REBOOTS)"
     systemctl reboot
     exit 0
 done
