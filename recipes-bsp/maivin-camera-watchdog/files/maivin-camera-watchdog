@@ -71,18 +71,24 @@ read_reboots() {
     echo "$n"
 }
 
-active_services() {
-    systemctl list-units --type=service --state=active --no-legend --plain | awk '{ print $1 }'
-}
-
-# Prints the services in $1 that are not in $2, leaving out the camera and ISP
-# units.
-missing() {
-    # shellcheck disable=SC2086
-    now=" $(echo $2) "
-    for u in $1; do
-        case "$u" in "$CAMERA_UNIT" | "$ISP_UNIT") continue ;; esac
-        case "$now" in *" $u "*) ;; *) echo "$u" ;; esac
+# Prints the units that stopping $1 also stops: those that require it, are
+# bound to it or are part of it, and the units it propagates its stop to,
+# followed transitively.
+stop_dependents() {
+    seen=" $1 $ISP_UNIT "
+    queue=$1
+    while [ -n "$queue" ]; do
+        # shellcheck disable=SC2086
+        set -- $queue
+        unit=$1
+        shift
+        queue="$*"
+        for d in $(systemctl show -p RequiredBy -p BoundBy -p ConsistsOf -p PropagatesStopTo --value "$unit"); do
+            case "$seen" in *" $d "*) continue ;; esac
+            seen="$seen$d "
+            queue="$queue $d"
+            echo "$d"
+        done
     done
 }
 
@@ -90,9 +96,15 @@ missing() {
 # that stopping the camera also stopped.
 recover() {
     log 4 "restart $1 of $MAX_RESTARTS: stopping $CAMERA_UNIT, restarting $ISP_UNIT, starting $CAMERA_UNIT"
-    before=$(active_services)
+    was_active=""
+    for u in $(stop_dependents "$CAMERA_UNIT"); do
+        systemctl is-active -q "$u" && was_active="$was_active $u"
+    done
     systemctl stop "$CAMERA_UNIT"
-    dependents=$(missing "$before" "$(active_services)")
+    dependents=""
+    for u in $was_active; do
+        systemctl is-active -q "$u" || dependents="$dependents $u"
+    done
     systemctl reset-failed "$CAMERA_UNIT" "$ISP_UNIT" 2>/dev/null
     systemctl restart "$ISP_UNIT"
     sleep "$ISP_SETTLE_S"
