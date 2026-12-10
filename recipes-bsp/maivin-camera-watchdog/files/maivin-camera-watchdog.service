@@ -1,0 +1,13 @@
+[Unit]
+Description=Maivin camera watchdog
+After=imx8-isp.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/maivin-camera-watchdog
+StateDirectory=maivin-camera-watchdog
+Restart=on-failure
+RestartSec=10s
+
+[Install]
+WantedBy=multi-user.target

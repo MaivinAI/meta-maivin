@@ -4,6 +4,10 @@ All notable changes to the `meta-maivin` Yocto layer are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- `maivin-camera-watchdog` restarts the ISP and the camera when the camera service is active but the MIPI CSI-2 receiver of the slot `imx8-isp.service` detected raises fewer than 5 interrupts a second for 10 s, or when a camera it restarted fails to start. After 3 restarts in one stall it reboots the unit, and it stops rebooting after 3 watchdog reboots in a row that never streamed. The thresholds are set in `/etc/default/maivin-camera-watchdog`.
+
 ### Fixed
 
 - `vsidaemon.service` is removed, and `camera.service` and `replay.service` no longer order themselves after it. The VPU driver starts `vsidaemon` itself, and a second daemon started by systemd raced it for the driver's control pipe, which hung VPU clients and the ISP on some boots and crashed `vsidaemon`.

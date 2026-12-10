@@ -1,0 +1,36 @@
+# Settings for maivin-camera-watchdog. Each line overrides the default shown.
+
+# Interrupt line of the camera's MIPI CSI-2 receiver in /proc/interrupts. When
+# unset it follows the slot imx8-isp.service detected: 32e40000.csi for
+# CAMERA0, 32e50000.csi for CAMERA1.
+#CSI_IRQ=
+
+# Units the watchdog checks and restarts.
+#CAMERA_UNIT=camera.service
+#ISP_UNIT=imx8-isp.service
+
+# Lowest CSI interrupt rate, per second, that counts as streaming. A stream
+# raises two interrupts per frame.
+#MIN_RATE=5
+
+# Seconds the camera unit must be active before the rate is checked.
+#GRACE_S=30
+
+# Seconds of low rate that count as a stall.
+#STALL_S=10
+
+# Seconds between interrupt samples.
+#POLL_S=5
+
+# Seconds between restarting the ISP and starting the camera.
+#ISP_SETTLE_S=5
+
+# Seconds of streaming after which the restart count is cleared.
+#HEALTHY_S=300
+
+# Restarts per stall before rebooting.
+#MAX_RESTARTS=3
+
+# Watchdog reboots in a row, without the camera streaming, after which the
+# watchdog stops rebooting.
+#MAX_REBOOTS=3
