@@ -1,10 +1,11 @@
 #!/bin/sh
 # Watches the camera's MIPI CSI-2 interrupt rate while the camera service is
 # active. The interrupt line follows the slot imx8-isp.service detected in
-# /run/imx8-isp-camera unless CSI_IRQ is set. When the rate stays below MIN_RATE for STALL_S, stops the camera,
-# restarts the ISP and starts the camera again, up to MAX_RESTARTS times.
-# After that it reboots, unless MAX_REBOOTS boots in a row have already ended
-# in a watchdog reboot without the camera streaming.
+# /run/imx8-isp-camera unless CSI_IRQ is set. When the rate stays below
+# MIN_RATE for STALL_S, stops the camera, restarts the ISP and starts the
+# camera again, up to MAX_RESTARTS times, then reboots, unless MAX_REBOOTS
+# boots in a row have already ended in a watchdog reboot without the camera
+# streaming.
 set -u
 
 [ -r /etc/default/maivin-camera-watchdog ] && . /etc/default/maivin-camera-watchdog
@@ -18,7 +19,7 @@ set -u
 : "${POLL_S:=5}"
 : "${ISP_SETTLE_S:=5}"
 : "${HEALTHY_S:=300}"
-: "${MAX_RESTARTS:=3}"
+: "${MAX_RESTARTS:=0}"
 : "${MAX_REBOOTS:=3}"
 : "${STATE_DIR:=/var/lib/maivin-camera-watchdog}"
 : "${ISP_CAMERA_FILE:=/run/imx8-isp-camera}"
@@ -71,13 +72,49 @@ read_reboots() {
     echo "$n"
 }
 
+# Prints the units that stopping $1 also stops: those that require it, are
+# bound to it or are part of it, and the units it propagates its stop to,
+# followed transitively.
+stop_dependents() {
+    seen=" $1 $ISP_UNIT "
+    queue=$1
+    while [ -n "$queue" ]; do
+        # shellcheck disable=SC2086
+        set -- $queue
+        unit=$1
+        shift
+        queue="$*"
+        for d in $(systemctl show -p RequiredBy -p BoundBy -p ConsistsOf -p PropagatesStopTo --value "$unit"); do
+            case "$seen" in *" $d "*) continue ;; esac
+            seen="$seen$d "
+            queue="$queue $d"
+            echo "$d"
+        done
+    done
+}
+
+# Stops the camera, restarts the ISP, then starts the camera and the services
+# that stopping the camera also stopped.
 recover() {
     log 4 "restart $1 of $MAX_RESTARTS: stopping $CAMERA_UNIT, restarting $ISP_UNIT, starting $CAMERA_UNIT"
+    was_active=""
+    for u in $(stop_dependents "$CAMERA_UNIT"); do
+        systemctl is-active -q "$u" && was_active="$was_active $u"
+    done
     systemctl stop "$CAMERA_UNIT"
+    dependents=""
+    for u in $was_active; do
+        systemctl is-active -q "$u" || dependents="$dependents $u"
+    done
     systemctl reset-failed "$CAMERA_UNIT" "$ISP_UNIT" 2>/dev/null
     systemctl restart "$ISP_UNIT"
     sleep "$ISP_SETTLE_S"
     systemctl start "$CAMERA_UNIT"
+    if [ -n "$dependents" ]; then
+        log 5 "starting the services stopped with $CAMERA_UNIT: $(echo $dependents)"
+        # shellcheck disable=SC2086
+        systemctl start $dependents
+    fi
 }
 
 mkdir -p "$STATE_DIR"
@@ -172,14 +209,14 @@ while sleep "$POLL_S"; do
 
     reboots=$(read_reboots)
     if [ "$reboots" -ge "$MAX_REBOOTS" ]; then
-        log 2 "camera still stalled after $MAX_RESTARTS restarts and $reboots watchdog reboots in a row, not rebooting again"
+        log 2 "camera still stalled after $MAX_RESTARTS restart(s) and $reboots watchdog reboots in a row, not rebooting again"
         gave_up=1
         continue
     fi
 
     echo $(( reboots + 1 )) > "$reboots_file"
     sync
-    log 2 "camera still stalled after $MAX_RESTARTS restarts, rebooting (watchdog reboot $(( reboots + 1 )) of $MAX_REBOOTS)"
+    log 2 "camera still stalled after $MAX_RESTARTS restart(s), rebooting (watchdog reboot $(( reboots + 1 )) of $MAX_REBOOTS)"
     systemctl reboot
     exit 0
 done
