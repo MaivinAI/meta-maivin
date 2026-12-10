@@ -1,6 +1,7 @@
 #!/bin/sh
 # Watches the camera's MIPI CSI-2 interrupt rate while the camera service is
-# active. When the rate stays below MIN_RATE for STALL_S, stops the camera,
+# active. The interrupt line follows the slot imx8-isp.service detected in
+# /run/imx8-isp-camera unless CSI_IRQ is set. When the rate stays below MIN_RATE for STALL_S, stops the camera,
 # restarts the ISP and starts the camera again, up to MAX_RESTARTS times.
 # After that it reboots, unless MAX_REBOOTS boots in a row have already ended
 # in a watchdog reboot without the camera streaming.
@@ -8,7 +9,7 @@ set -u
 
 [ -r /etc/default/maivin-camera-watchdog ] && . /etc/default/maivin-camera-watchdog
 
-: "${CSI_IRQ:=32e40000.csi}"
+: "${CSI_IRQ:=}"
 : "${CAMERA_UNIT:=camera.service}"
 : "${ISP_UNIT:=imx8-isp.service}"
 : "${MIN_RATE:=5}"
@@ -20,13 +21,29 @@ set -u
 : "${MAX_RESTARTS:=3}"
 : "${MAX_REBOOTS:=3}"
 : "${STATE_DIR:=/var/lib/maivin-camera-watchdog}"
+: "${ISP_CAMERA_FILE:=/run/imx8-isp-camera}"
 
 reboots_file="$STATE_DIR/reboots"
 
 log() { echo "<$1>$2"; }
 
+# Interrupt line of the CSI receiver the ISP streams from, or nothing when the
+# slot is not known yet.
+csi_irq() {
+    if [ -n "$CSI_IRQ" ]; then
+        echo "$CSI_IRQ"
+        return
+    fi
+    camera=$(sed -n 's/^ISP_CAMERA=//p' "$ISP_CAMERA_FILE" 2>/dev/null)
+    case "$camera" in
+        CAMERA0) echo 32e40000.csi ;;
+        CAMERA1) echo 32e50000.csi ;;
+    esac
+}
+
 csi_count() {
-    awk -v irq="$CSI_IRQ" '
+    [ -n "$irq" ] || return 1
+    awk -v irq="$irq" '
         $NF == irq {
             n = 0
             for (i = 2; i <= NF && $i ~ /^[0-9]+$/; i++) n += $i
@@ -39,10 +56,11 @@ csi_count() {
 
 uptime_s() { cut -d. -f1 /proc/uptime; }
 
+camera_state() { systemctl show -p ActiveState --value "$CAMERA_UNIT"; }
+
 # Seconds the camera unit has been active, or -1 when it is not active.
 camera_active_s() {
-    state=$(systemctl show -p ActiveState --value "$CAMERA_UNIT")
-    [ "$state" = active ] || { echo -1; return; }
+    [ "$(camera_state)" = active ] || { echo -1; return; }
     since=$(systemctl show -p ActiveEnterTimestampMonotonic --value "$CAMERA_UNIT")
     echo $(( $(uptime_s) - since / 1000000 ))
 }
@@ -56,28 +74,38 @@ read_reboots() {
 recover() {
     log 4 "restart $1 of $MAX_RESTARTS: stopping $CAMERA_UNIT, restarting $ISP_UNIT, starting $CAMERA_UNIT"
     systemctl stop "$CAMERA_UNIT"
+    systemctl reset-failed "$CAMERA_UNIT" "$ISP_UNIT" 2>/dev/null
     systemctl restart "$ISP_UNIT"
     sleep "$ISP_SETTLE_S"
     systemctl start "$CAMERA_UNIT"
 }
 
-if ! last=$(csi_count); then
-    log 5 "no $CSI_IRQ interrupt line, nothing to watch"
-    exit 0
-fi
-
 mkdir -p "$STATE_DIR"
+irq=""
 restarts=0
+recovering=0
 gave_up=0
 healthy_since=-1
 reboots_cleared=0
 window_start=$(uptime_s)
-window_count=$last
+window_count=0
 
-log 6 "watching $CSI_IRQ for $CAMERA_UNIT (minimum $MIN_RATE/s over ${STALL_S}s, $(read_reboots) watchdog reboots in a row)"
+log 6 "watching $CAMERA_UNIT (minimum $MIN_RATE/s over ${STALL_S}s, $(read_reboots) watchdog reboots in a row)"
 
 while sleep "$POLL_S"; do
     now=$(uptime_s)
+    new_irq=$(csi_irq)
+    if [ "$new_irq" != "$irq" ]; then
+        irq=$new_irq
+        if count=$(csi_count); then
+            log 6 "watching $irq"
+        elif [ -n "$irq" ]; then
+            log 4 "no $irq interrupt line"
+        fi
+        window_start=$now
+        window_count=${count:-0}
+        continue
+    fi
     count=$(csi_count) || continue
     active=$(camera_active_s)
 
@@ -85,14 +113,23 @@ while sleep "$POLL_S"; do
         healthy_since=-1
         window_start=$now
         window_count=$count
-        continue
+        case "$(camera_state)" in
+            inactive | failed) ;;
+            *) continue ;;
+        esac
+        # A camera the watchdog started that then stopped or failed is a
+        # failed recovery. Any other stopped camera is left alone.
+        [ "$recovering" -eq 1 ] || continue
+        rate=0
+        elapsed=0
+        active=$GRACE_S
+    else
+        elapsed=$(( now - window_start ))
+        [ "$elapsed" -lt "$STALL_S" ] && continue
+        rate=$(( (count - window_count) / elapsed ))
+        window_start=$now
+        window_count=$count
     fi
-
-    elapsed=$(( now - window_start ))
-    [ "$elapsed" -lt "$STALL_S" ] && continue
-    rate=$(( (count - window_count) / elapsed ))
-    window_start=$now
-    window_count=$count
 
     if [ "$rate" -ge "$MIN_RATE" ]; then
         [ "$healthy_since" -lt 0 ] && healthy_since=$now
@@ -102,9 +139,13 @@ while sleep "$POLL_S"; do
             echo 0 > "$reboots_file"
             reboots_cleared=1
         fi
-        if [ "$restarts" -gt 0 ] && [ "$healthy" -ge "$HEALTHY_S" ]; then
+        if [ "$healthy" -ge "$STALL_S" ]; then
+            recovering=0
+        fi
+        if { [ "$restarts" -gt 0 ] || [ "$gave_up" -eq 1 ]; } && [ "$healthy" -ge "$HEALTHY_S" ]; then
             log 5 "camera streaming for ${healthy}s after $restarts restart(s), clearing the restart count"
             restarts=0
+            gave_up=0
         fi
         continue
     fi
@@ -114,10 +155,15 @@ while sleep "$POLL_S"; do
     [ "$gave_up" -eq 1 ] && continue
     [ "$(systemctl is-system-running)" = stopping ] && continue
 
-    log 3 "camera stalled: $CSI_IRQ at $rate/s for ${elapsed}s, $CAMERA_UNIT active for ${active}s"
+    if [ "$elapsed" -eq 0 ]; then
+        log 3 "camera stalled: $CAMERA_UNIT is $(camera_state) after a watchdog restart"
+    else
+        log 3 "camera stalled: $irq at $rate/s for ${elapsed}s, $CAMERA_UNIT active for ${active}s"
+    fi
 
     if [ "$restarts" -lt "$MAX_RESTARTS" ]; then
         restarts=$(( restarts + 1 ))
+        recovering=1
         recover "$restarts"
         window_start=$(uptime_s)
         window_count=$(csi_count) || window_count=0

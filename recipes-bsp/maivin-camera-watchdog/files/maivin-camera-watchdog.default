@@ -1,7 +1,9 @@
 # Settings for maivin-camera-watchdog. Each line overrides the default shown.
 
-# Interrupt line of the camera's MIPI CSI-2 receiver in /proc/interrupts.
-#CSI_IRQ=32e40000.csi
+# Interrupt line of the camera's MIPI CSI-2 receiver in /proc/interrupts. When
+# unset it follows the slot imx8-isp.service detected: 32e40000.csi for
+# CAMERA0, 32e50000.csi for CAMERA1.
+#CSI_IRQ=
 
 # Units the watchdog checks and restarts.
 #CAMERA_UNIT=camera.service
