@@ -8,6 +8,12 @@ All notable changes to the `meta-maivin` Yocto layer are documented here.
 
 - `maivin-camera-watchdog` reboots the unit when the camera service is active but the MIPI CSI-2 receiver of the slot `imx8-isp.service` detected raises fewer than 5 interrupts a second for 10 s, and stops rebooting after 3 watchdog reboots in a row that never streamed. Setting `MAX_RESTARTS` makes it first stop the camera, restart the ISP and start the camera and the services stopped with it, that many times. The thresholds are set in `/etc/default/maivin-camera-watchdog`.
 
+### Changed
+
+- The layer list takes `meta-edgefirst`'s `foundation` and `zenoh` layers and `meta-edgefirst-imx`'s `imx`, `freescale` and `ara2` layers instead of `meta-edgefirst` and `meta-kinara`.
+- The Ara-2 runtime is NXP's 3.0 (`imx-nxp-ara2`, `uiodma`), replacing Kinara's 1.2.1.
+- The Verdin i.MX 8M Plus machines recommend NXP's `uiodma`, which brings its kernel module.
+
 ### Fixed
 
 - `vsidaemon.service` is removed, and `camera.service` and `replay.service` no longer order themselves after it. The VPU driver starts `vsidaemon` itself, and a second daemon started by systemd raced it for the driver's control pipe, which hung VPU clients and the ISP on some boots and crashed `vsidaemon`.

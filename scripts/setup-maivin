@@ -2,8 +2,8 @@
 # Setup script for Maivin builds.
 #
 # Sources the Toradex setup-environment script, then replaces the stock
-# bblayers.conf with the Maivin version that includes meta-maivin,
-# meta-edgefirst, and meta-kinara layers.
+# bblayers.conf with the Maivin version that includes meta-maivin and the
+# EdgeFirst layers from meta-edgefirst and meta-edgefirst-imx.
 #
 # Usage: MACHINE=verdin-imx8mp source setup-maivin [BUILDDIR]
 #

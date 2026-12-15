@@ -34,8 +34,8 @@ torizon-maivin/
 │     └── maivin/default.xml    ← active manifest (repo init -m maivin/default.xml)
 └── layers/
       ├── meta-maivin      ← Au-Zone (this layer; platform distro/image/kernel)
-      ├── meta-edgefirst   ← EdgeFirstAI (Zenoh foundation + stock services)
-      ├── meta-kinara      ← EdgeFirstAI (Kinara Ara-2 NPU, NDA-licensed)
+      ├── meta-edgefirst   ← EdgeFirstAI (foundation and zenoh layers: stock services)
+      ├── meta-edgefirst-imx ← EdgeFirstAI (imx, freescale and ara2 layers: i.MX content, Ara-2 runtime)
       └── meta-toradex-* … ← upstream Toradex / OE / Freescale (pinned)
 ```
 
