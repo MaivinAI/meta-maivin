@@ -24,7 +24,7 @@ The top-level integration layer. Provides:
 
 ### meta-edgefirst (priority 10)
 
-Generic EdgeFirst perception service recipes. Downloads pre-built Rust binaries from GitHub Releases for each service (camera, model, fusion, etc.). Also provides:
+Generic EdgeFirst software, in two of its layers: `foundation/` (libraries, model zoo, tools) and `zenoh/` (the Zenoh daemon and the perception services). The service recipes download pre-built Rust binaries from GitHub Releases for each service (camera, model, fusion, etc.). Also provides:
 
 - **EdgeFirst HAL** and **Schemas** libraries
 - **VideoStream** — zero-copy video frame sharing (Apache-2.0)
@@ -36,16 +36,16 @@ All base recipes set `SYSTEMD_AUTO_ENABLE = "disable"` — meta-maivin's bbappen
 
 `tensorflow-lite-vx-delegate` (TensorFlow Lite delegate for the NXP VeriSilicon NPU) is a meta-maivin recipe (`recipes-visionpack/tensorflow-lite/`), not meta-edgefirst's.
 
-### meta-kinara (priority 10)
+### meta-edgefirst-imx
 
-Kinara Ara-2 NPU accelerator runtime (proprietary, NDA-licensed):
+The i.MX content shared by every vendor's i.MX BSP, in three layers: `imx/` (the i.MX blocks of the EdgeFirst capability groups and the NXP recipe appends that apply when their layers are present), `freescale/` (recipes that otherwise come from `meta-imx-bsp` and `meta-imx-sdk`; below `meta-freescale` in priority, so the Vivante stack stays meta-freescale's p2.12) and `ara2/` (NXP's Ara-2 runtime 3.0):
 
 | Recipe | Description |
 |--------|-------------|
-| `imx-nxp-ara2` | Proxy daemon, firmware, client libraries, hw_utils (Kinara SDK packaging) |
-| `kernel-module-uiodma` | UIO DMA kernel module for Ara-2 PCIe communication |
+| `imx-nxp-ara2` | NXP's Ara-2 runtime 3.0 (`rt-sdk-ara2`): proxy, firmware and client libraries. Its GStreamer elements are packaged as `imx-nxp-ara2-gstreamer`, which this image does not install |
+| `uiodma` | UIO DMA kernel module for Ara-2 PCIe communication |
 
-Requires `KINARA_MIRROR` set in `local.conf` to access the NDA-licensed download server. The Ara-2 is an external PCIe accelerator card installed in the Maivin carrier board's M.2 slot.
+The Ara-2 is an external PCIe accelerator card installed in the Maivin carrier board's M.2 slot.
 
 ## EdgeFirst Perception Services
 
@@ -352,7 +352,7 @@ Pre-trained people detection models ship with the `edgefirst-model` service.
 
 ### External PCIe NPU (Kinara Ara-2)
 
-Optional external accelerator installed in the M.2 PCIe slot. Provides additional inference capacity via the Ara-2 SDK. NDA-licensed — requires `KINARA_MIRROR` in `local.conf`.
+Optional external accelerator installed in the M.2 PCIe slot. Provides additional inference capacity through NXP's Ara-2 runtime 3.0, from `meta-edgefirst-imx`'s `ara2/` layer.
 
 ### VPU (Video Processing Unit)
 
@@ -405,7 +405,7 @@ repo sync
 MACHINE=verdin-imx8mp source setup-maivin build
 ```
 
-The `setup-maivin` script sources the upstream Toradex build environment and copies the Maivin `bblayers.conf` (which adds meta-maivin, meta-edgefirst, and meta-kinara to the layer list).
+The `setup-maivin` script sources the upstream Toradex build environment and copies the Maivin `bblayers.conf` (which adds meta-maivin, `meta-edgefirst/foundation` and `/zenoh`, and `meta-edgefirst-imx/imx`, `/freescale` and `/ara2` to the layer list).
 
 ### Build
 
